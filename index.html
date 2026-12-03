@@ -1,1 +1,459 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Грампластинки от Jan Helbig (Klaus Helbig)</title>
+<style>
+  :root { --bg:#f5f0e6; --card:#fff; --line:#c9bfa8; --accent:#7a3b1e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:'Segoe UI',Arial,sans-serif; background:var(--bg); color:#2b2118; }
+  header { background:var(--accent); color:#fff; padding:18px 24px; }
+  header h1 { margin:0; font-size:1.55rem; letter-spacing:.01em; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; padding:14px 24px; background:#efe7d6; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:10; }
+  .controls select, .controls input { padding:7px 10px; border:1px solid var(--line); border-radius:6px; font-size:.95rem; background:#fff; }
+  .controls input[type=search] { min-width:260px; flex:1; }
+  .controls label { font-size:.82rem; display:flex; flex-direction:column; gap:3px; color:#5a4a35; }
+  .summary { padding:8px 24px; font-size:.9rem; color:#5a4a35; border-bottom:1px solid var(--line); background:#f0e9d9; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:14px; padding:14px 24px 40px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; display:flex; gap:12px; }
+  .card.reserve { border-style:dashed; background:#fdf7e6; }
+  .card.dup { border-color:#b88a00; background:#fff9e8; }
+  .thumbs { display:flex; flex-wrap:wrap; gap:6px; width:96px; align-content:flex-start; }
+  .thumbs a { display:block; }
+  .thumbs img { width:96px; height:96px; object-fit:cover; border-radius:6px; border:1px solid var(--line); background:#eee; display:block; cursor:zoom-in; }
+  .info { flex:1; font-size:.84rem; line-height:1.35; }
+  .info .num { font-weight:700; font-size:1rem; color:var(--accent); }
+  .info .row { margin-top:2px; }
+  .info .label { color:#8a7a60; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:10px; font-size:.72rem; background:#eee; color:#5a4a35; margin-left:6px; }
+  .badge.reserve { background:#f6d97a; }
+  .badge.dup { background:#e8c96a; }
+  .hidden { display:none; }
 
+  /* --- просмотрщик --- */
+  #viewer {
+    position:fixed; inset:0; background:rgba(20,15,10,.92);
+    display:none; align-items:center; justify-content:center; z-index:1000;
+    flex-direction:column;
+  }
+  #viewer.open { display:flex; }
+  #viewer .stage {
+    position:relative; max-width:92vw; max-height:86vh;
+    display:flex; align-items:center; justify-content:center;
+  }
+  #viewer img.big {
+    max-width:92vw; max-height:86vh; object-fit:contain;
+    border-radius:8px; box-shadow:0 10px 40px rgba(0,0,0,.5);
+    background:#111;
+  }
+  #viewer .nav {
+    position:absolute; top:50%; transform:translateY(-50%);
+    width:56px; height:56px; border-radius:50%;
+    background:rgba(255,255,255,.15); color:#fff;
+    border:1px solid rgba(255,255,255,.35);
+    font-size:30px; line-height:1; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    user-select:none; transition:background .15s;
+  }
+  #viewer .nav:hover { background:rgba(255,255,255,.3); }
+  #viewer .nav.prev { left:-72px; }
+  #viewer .nav.next { right:-72px; }
+  #viewer .nav[disabled] { opacity:.25; cursor:default; }
+  #viewer .meta {
+    color:#f0e9d9; margin-top:14px; font-size:.95rem;
+    display:flex; gap:18px; align-items:center;
+  }
+  #viewer .meta .counter { color:#c9bfa8; }
+  #viewer .close {
+    position:absolute; top:18px; right:22px;
+    width:44px; height:44px; border-radius:50%;
+    background:rgba(255,255,255,.15); color:#fff;
+    border:1px solid rgba(255,255,255,.35);
+    font-size:22px; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  }
+  #viewer .close:hover { background:rgba(255,255,255,.3); }
+  @media (max-width:760px){
+    #viewer .nav.prev { left:8px; }
+    #viewer .nav.next { right:8px; }
+    #viewer .nav { width:44px; height:44px; font-size:24px; }
+  }
+</style>
+</head>
+<body>
+<header><h1>Грампластинки от Jan Helbig (Klaus Helbig)</h1></header>
+
+<div class="controls">
+  <label>Жанр<select id="fGenre"><option value="">— все —</option></select></label>
+  <label>Композитор<select id="fComp"><option value="">— все —</option></select></label>
+  <label>Исполнитель<select id="fPerf"><option value="">— все —</option></select></label>
+  <input type="search" id="q" placeholder="Поиск по всем полям (номер, название, страна, примечания…)">
+</div>
+
+<div class="summary" id="summary"></div>
+<div class="grid" id="grid"></div>
+
+<!-- просмотрщик -->
+<div id="viewer" aria-hidden="true">
+  <button class="close" id="vClose" title="Закрыть (Esc)">✕</button>
+  <div class="stage">
+    <button class="nav prev" id="vPrev" title="Назад (←)">‹</button>
+    <img class="big" id="vImg" alt="">
+    <button class="nav next" id="vNext" title="Вперёд (→)">›</button>
+  </div>
+  <div class="meta">
+    <span id="vTitle">—</span>
+    <span class="counter" id="vCounter">—</span>
+  </div>
+</div>
+
+<script>
+/* [номер, композиторы_рус, композиторы_ориг, исполнители_рус, исполнители_ориг, жанр, тип, кол-во, страна, примечания, флаг] */
+const DATA = [
+["001","Иоганнес Брамс","Brahms","Франческо Франческатти; Димитриос Митропулос","Francescatti; Mitropoulos","концерт для скрипки, романтизм","сольный альбом","1","","",""],
+["002","Уильям Бойс","William Boyce","Невилл Марринер; Academy of St. Martin-in-the-Fields","Neville Marriner; The Academy of St. Martin-in-the-Fields","симфоническая музыка, барокко","сольный альбом","1","","",""],
+["003","Джованни Баттиста Перголези","Giovanni Battista Pergolesi","Карл Мюнхингер; Stuttgart Chamber Orchestra","Karl Münchinger; Stuttgarter Kammerorchester","барокко","сольный альбом","1","","",""],
+["004","И.С. Бах; Г.Ф. Гендель; Г.Ф. Телеман; А. Вивальди","Bach; Händel; Telemann; Vivaldi","(уточнить)","(уточнить)","барокко","сборник","1","","",""],
+["005","(аноним/сборник)","","Даниэль Бенко; Narrator Consort","Daniel Benko; Narrator Consort","музыка ренессанса","сборник","1","","",""],
+["006","(различные)","","Франс Вестер; Густав Леонхардт; Франс Брюгген","Frans Vester; Gustav Leonhardt; Frans Brüggen","барочная камерная музыка","сборник","1","","",""],
+["007","Арканджело Корелли","Corelli","(уточнить)","(уточнить)","барокко","сольный альбом","1","","",""],
+["008","(аноним/сборник)","","Capella Antiqua München; Конрад Рулланд","Capella Antiqua München; Konrad Ruhland","музыка ренессанса","сборник","1","","",""],
+["009","(аноним/сборник)","","Schola Cantorum Basiliensis","Schola Cantorum Basiliensis","музыка ренессанса","сборник","1","","",""],
+["010","Лука Маренцио и др.","Luca Marenzio","Luca Marenzio Ensemble; Альберто Франко Саккани","Luca Marenzio Ensemble; Alberto Franco Saccani","мадригалы ренессанса","сборник","1","","",""],
+["011","Генрих Финк и др.","Heinrich Finck u. a.","Solistenvereinigung des Berliner Rundfunks; Хельмут Кох","Solistenvereinigung des Berliner Rundfunks; Helmut Koch","мадригалы ренессанса","сборник","1","Германия (Pergola)","",""],
+["012","Жоскен Депре; Антуан Бюнуа","Josquin des Prez; Antoine Busnois","The Boston Camerata; Джоэл Коэн","The Boston Camerata; Joel Cohen","месса ренессанса; мотет","сольный альбом","1","США (Titanic Records)","",""],
+["013","Жоскен Депре","Josquin des Prez","The Boston Camerata; Джоэл Коэн","The Boston Camerata; Joel Cohen","месса ренессанса; мотет","сольный альбом","1","Франция (harmonia mundi, HMC 5119)","",""],
+["014","Жоскен Депре","Josquin Desprez","The Hilliard Ensemble; Пол Хиллиер","The Hilliard Ensemble; Paul Hillier","мотет; шансон ренессанса","сольный альбом","1","Германия (EMI, 1C 067)","",""],
+["015","Никколо Паганини","Paganini","Генрих Шеринг; Лондонский симфонический оркестр; Александер Гибсон","Henryk Szeryng; London Symphony Orchestra; Alexander Gibson","концерт для скрипки, романтизм","сольный альбом","1","Нидерланды (Philips)","",""],
+["016","Людвиг ван Бетховен","Beethoven","Натан Мильштейн и др.","Nathan Milstein u. a.","концерт для скрипки; романс; классицизм","сольный альбом","1","Франция (EMI/Capitol, Pathé Marconi)","",""],
+["017","Ф.К. Брикси; Я.В. Стамиц; И.И. Линек","F.X. Brixi; J.V. Stamic; J.I. Linek","Алена Весела и др.","Alena Veselá u. a.","концерт для органа; классицизм","сборник","1","Чехословакия (Supraphon)","",""],
+["018","Ф. Девьен; Ж.-К. Нодо; Ж. Луайе","F. Devienne; J.-C. Naudot; J. Loeillet","Жан-Пьер Рампаль и др.","Jean-Pierre Rampal u. a.","концерт для флейты; классицизм","сборник","1","Нидерланды (Philips, Sequenza)","",""],
+["019","Г.Ф. Гендель; Г.Ф. Телеман; А. Марчелло","G.F. Händel; G.Ph. Telemann; A. Marcello","Хайнц Нордбрух и др.","Heinz Nordbruch u. a.","барочный концерт для гобоя","сборник","1","Германия (Europa Klassik)","",""],
+["020","Михаэль Преториус и др.","Michael Praetorius u. a.","Capella Antiqua Bambergensis; В. Шпиндлер","Capella Antiqua Bambergensis; W. Spindler","музыка ренессанса; барокко","сборник","1","Германия (Pallas GmbH)","",""],
+["021","Вальтер фон дер Фогельвейде и др.","Walther von der Vogelweide u. a.","—","(не указаны)","средневековая музыка; миннезанг","сборник","3","Германия (MPS)","",""],
+["022","Михаэль Преториус","Michael Praetorius","Вестфальский хоровой ансамбль; В. Эманн","Westphalian Choral Ensemble; W. Ehmann","рождественская хоровая музыка; барокко","сборник","1","США (Nonesuch)","",""],
+["023","Генрих Изак и др.","Heinrich Isaac u. a.","Берлинский ансамбль старинной музыки","Berliner Ensemble für Alte Musik","рождественская музыка; ренессанс","сборник","1","Германия (Thorofon)","",""],
+["024","Д. Фрескобальди и др.","Girolamo Frescobaldi u. a.","Les Enemis Confus","Les Enemis Confus","барочная инструментальная музыка","сольный альбом","1","Бельгия (Azymuth)","",""],
+["025","И.С. Бах и др.","Joh. Seb. Bach u. a.","Der Johannische Chor; Monteverdi-Chor; и др.","Der Johannische Chor; Monteverdi-Chor; u. a.","рождественская хоровая музыка; мотеты","сборник","1","Германия (Telefunken)","",""],
+["026","Иоганн Себастьян Бах","Johann Sebastian Bach","Хельмут Вальха","Helmut Walcha","органная музыка; барокко","сольный альбом","1","Германия (Archiv Produktion)","",""],
+["027","Жоскен Депре и др.","Josquin Desprez u. a.","N.C.R.V. Vocaal Ensemble и др.","N.C.R.V. Vocaal Ensemble u. a.","рождественская хоровая музыка; ренессанс","сборник","1","США (Nonesuch)","",""],
+["028","Народная музыка; М. Преториус и др.","Traditionnel; M. Praetorius u. a.","The Swingle Singers","The Swingle Singers","рождественская музыка; вокальный джаз","сольный альбом","1","Франция (Philips)","",""],
+["029","П. Мэрден и др.","Pauline Marden u. a.","Джоан Баэз и ансамбль","Joan Baez","фолк; кантри","сольный альбом","1","Германия (Vanguard, Electrola)","",""],
+["030","Джоан Баэз и др.","Joan Baez u. a.","Джоан Баэз и ансамбль","Joan Baez","фолк; кантри","сольный альбом (двойной)","2","Германия (Vanguard)","",""],
+["031","Джоан Баэз и др.","Joan Baez u. a.","Джоан Баэз и ансамбль","Joan Baez","фолк; кантри","сольный альбом (двойной)","2","Франция (Vanguard / MusiDisc)","комплект с 7\" синглом",""],
+["032","Ф. Флетчер и др.","F. Fletcher u. a.","Макс Грегер и его оркестр","Max Greger","эстрадная танцевальная музыка; биг-бэнд","сборник","1","Германия (Polydor)","",""],
+["033","Лаудермилк и др.","Loudermilk u. a.","Хуго Штрассер и его танцевальный оркестр","Hugo Strasser und sein Tanzorchester","эстрадная танцевальная музыка; биг-бэнд","сборник","1","Германия (Columbia / EMI)","",""],
+["034","Генри Пёрселл","Purcell","Макс ван Эгмонд; Тон Копман; Яп тер Линден","Max van Egmond; Ton Koopman; Jaap ter Linden","барочная вокальная музыка","сольный альбом","1","Нидерланды (Philips)","",""],
+["035","Буланже и др.","Boulanger u. a.","Хуго Штрассер и его танцевальный оркестр","Hugo Strasser und sein Tanzorchester","латиноамериканская танцевальная музыка","сборник (двойной)","2","Германия (EMI Electrola)","",""],
+["036","Леандрос и др.","Leandros u. a.","Макс Грегер и его оркестр","Max Greger","эстрадная танцевальная музыка; биг-бэнд","сборник","1","Германия (Polydor)","",""],
+["037","А. Вивальди и др.","Vivaldi u. a.","The London Harpsichord Ensemble","The London Harpsichord Ensemble","барочная камерная музыка; классицизм","сборник","1","США (Nonesuch)","",""],
+["038","К. Стамиц; И. Плейель; Ф. Данци","Karl Stamitz; Ignaz Pleyel; Franz Danzi","Французский духовой квинтет","Das Französische Bläserquintett","камерная музыка; классицизм","сборник","1","Германия (Europäischer Phonoklub)","",""],
+["039","И. Стамиц; В.А. Моцарт","Johann Stamitz; Wolfgang Amadeus Mozart","Мюнхенский камерный оркестр; Camerata academica","Münchener Kammerorchester; Camerata academica","симфоническая музыка; классицизм","сборник","1","Германия (Europäischer Phonoklub)","",""],
+["040","А. Вивальди; Г.Ф. Гендель; М. Маре","Antonio Vivaldi; Georg Friedrich Händel; Marin Marais","Concentus musicus Wien; Н. Арнонкур","Concentus musicus Wien; N. Harnoncourt","барочная музыка","сборник","1","Германия (Telefunken, Das Alte Werk)","",""],
+["041","Ж. Оттетер и др.","Jacques Hotteterre u. a.","Фердинанд Конрад; Хуго Руф; Йоханнес Кох","Ferdinand Conrad; Hugo Ruf; Johannes Koch","барочная камерная музыка","сборник","1","Германия (Bärenreiter-Musicaphon)","",""],
+["042","Франц Лист","Franz Liszt","Эмиль фон Зауэр и др.","Emil von Sauer u. a.","романтизм; фортепианная музыка","сборник (исторические записи)","1","ГДР (Eterna)","",""],
+["043","Народная музыка","Traditional","The Promenade Strings","The Promenade Strings","рождественская музыка; инструментальная эстрада","сборник","1","США (Caroleer Records)","",""],
+["044","Генри Пёрселл","Henry Purcell","Rhenish Chamber Orchestra of Cologne; Gunter Kehr","Rhenish Chamber Orchestra of Cologne; Gunter Kehr","барокко","сборник","1","США (Nonesuch)","",""],
+["045","И. Шпергер и др.","Johann Sperger u. a.","Эдвард Х. Тарр и др.","Edward H. Tarr u. a.","барочная музыка; классицизм","сборник","1","Германия (Eurodisc)","",""],
+["046","П. Скарлатти и др.","Pietro Scarlatti u. a.","Лучано Сгрицци","Luciano Sgrizzi","барочная и классическая музыка для клавесина","сборник","1","Германия (Europäischer Phonoklub)","",""],
+["047","Г. Санс и др.","Gaspar Sanz u. a.","Джулиан Брим","Julian Bream","классическая гитарная музыка; барокко; классицизм","сборник","1","ГДР (Eterna)","",""],
+["048","Ж.-Ж. Муре и др.","Jean-Joseph Mouret u. a.","Адольф Шербаум и др.","Adolf Scherbaum u. a.","барокко","сборник","1","Германия (Archiv Produktion)","",""],
+["049","Д. Торелли и др.","Giuseppe Torelli u. a.","Людвиг Гюттлер и др.","Ludwig Güttler u. a.","барокко; классицизм","сборник","1","ГДР (Eterna)","",""],
+["050","М.-А. Шарпантье и др.","Marc-Antoine Charpentier u. a.","Морис Андре и др.","Maurice André u. a.","барокко","сборник","1","Германия (Orbis)","",""],
+["051","Ф. Шопен; Р. Шуман","Chopin; Schumann","Артуро Бенедетти Микеланджели","Arturo Benedetti Michelangeli","романтизм; фортепианная музыка","сборник","1","Италия (Longanesi Periodici)","",""],
+["052","Курт Вайль","Kurt Weill","Солисты и ансамбль Театра Баден-Бадена; В. Мейсснер","Solisten und Ensemble des Theaters Baden-Baden; W. Meissner","опера; музыка XX века","сольный альбом","1","Германия (Europäischer Phonoklub)","",""],
+["053","Антонин Дворжак","Antonín Dvořák","Мстислав Ростропович и др.","Mstislav Rostropovich u. a.","романтизм; концерт для виолончели","сольный альбом","1","США (Parliament)","",""],
+["054","Франц Шуберт","Franz Schubert","Оркестр Ченто Соли; Атуале Архенто","Orchester Centro Soli; Atuálio Argento","романтизм; симфоническая музыка","сольный альбом","1","Германия (Deutscher Schallplattenclub)","",""],
+["055","Антонин Дворжак","Anton Dvořák","Бамбергский симфонический оркестр","Bamberger Symphoniker","романтизм; симфоническая музыка","сборник","1","Германия (Europäischer Phonoklub)","",""],
+["056","М. Преториус и др.","Michael Praetorius u. a.","Дрезденский хор мальчиков; Р. Мауэрсбергер","Dresdner Kreuzchor; R. Mauersberger","рождественская хоровая музыка","сборник","1","ГДР (Eterna)","",""],
+["057","А. Марчелло и др.","Alessandro Marcello u. a.","Хайнц Холлигер и др.","Heinz Holliger u. a.","барокко","сборник","1","ГДР (Eterna)","",""],
+["058","Валериус Отто и др.","Valerius Otto u. a.","Blechbläserensemble Ludwig Güttler","Blechbläserensemble Ludwig Güttler","рождественская музыка; духовая музыка","сборник","1","ГДР (Eterna)","",""],
+["059","М. Гебиртиг и др.","M. Gebirtig u. a.","Хава Альберштейн","Chava Alberstein","еврейская народная музыка","сольный альбом","1","Израиль (CBS)","",""],
+["060","А. Страделла и др.","Alessandro Stradella u. a.","Людвиг Гюттлер; Das Leipziger Bach-Collegium","Ludwig Güttler; Das Leipziger Bach-Collegium","барокко; камерная музыка","сборник","1","ГДР (Eterna)","",""],
+["061","А. Вивальди и др.","Antonio Vivaldi u. a.","Франс Брюгген и ансамбли","Frans Brüggen u. a.","барокко","сборник","1","Германия (Telefunken)","",""],
+["062","А. Корелли и др.","Arcangelo Corelli u. a.","Франс Брюгген и ансамбли","Frans Brüggen u. a.","барокко; ренессанс","сборник","1","Германия (Parnass / Telefunken)","",""],
+["063","А. Вивальди и др.","Antonio Vivaldi u. a.","Франс Брюгген и ансамбли","Frans Brüggen u. a.","барокко; ренессанс","сборник","1","Германия (Telefunken)","",""],
+["064","Г.Ф. Гендель; И.С. Бах","George Frideric Handel; Johann Sebastian Bach","Франс Брюгген и др.","Frans Brüggen u. a.","барокко","сборник","1","Нидерланды (Philips, Seon)","",""],
+["065","А. Вивальди и др.","A. Vivaldi u. a.","Франс Брюгген и ансамбли","Frans Brüggen u. a.","барокко","сборник","1","Нидерланды (Telefunken)","",""],
+["066","А. Вивальди и др.","A. Vivaldi u. a.","Франс Брюгген и ансамбли","Frans Brüggen u. a.","барокко","сборник","1","Нидерланды (Telefunken)","",""],
+["067","А. Вивальди; Г.Ф. Телеман","A. Vivaldi; G.Ph. Telemann","Франс Брюгген и ансамбли","Frans Brüggen u. a.","барокко","сборник","1","Нидерланды (Telefunken)","",""],
+["068","А. Вивальди; Г.Ф. Телеман","Antonio Vivaldi; Georg Philipp Telemann","Франс Брюгген и ансамбли","Frans Brüggen u. a.","барокко","сборник","1","Германия (Telefunken)","",""],
+["069","В.А. Моцарт; Ф. Шуберт","W.A. Mozart; Fr. Schubert","Оркестр Консертгебау; Карл Бём; Ойген Йохум","Concertgebouw-Orchester Amsterdam; Karl Böhm; Eugen Jochum","классицизм; романтизм","сборник","1","Нидерланды (Philips)","",""],
+["070","Тони Ортелли и др.","Toni Ortelli u. a.","Хор S.A.T.","Coro della S.A.T.","народная музыка; альпийские песни","сборник","1","Италия (RCA Italiana)","",""],
+["071","А. Бенедетти Микеланджели и др.","A. Benedetti Michelangeli u. a.","Хор S.A.T.","Coro della S.A.T.","народная музыка; альпийские песни","сборник","1","Италия (RCA Italiana)","",""],
+["072","А. Педротти и др.","A. Pedrotti u. a.","Хор S.A.T.","Coro della S.A.T.","народная музыка; альпийские песни","сборник","1","Италия (Odeon / Carisch)","",""],
+["073","Ж. Барбьё и др.","Jacques Barbireau u. a.","Camerata Hungarica; Л. Цидра","Camerata Hungarica; L. Czidra","музыка ренессанса","сборник","1","Венгрия (Hungaroton)","",""],
+["074","Дж. Габриели и др.","Giovanni Gabrieli u. a.","Blechbläserensemble Ludwig Güttler","Blechbläserensemble Ludwig Güttler","ренессанс; барокко","сборник","1","ГДР (Eterna)","",""],
+["075","Бобби Макферрин и др.","Bobby McFerrin u. a.","Бобби Макферрин","Bobby McFerrin","вокальный джаз; поп; соул","сольный альбом","1","Нидерланды (EMI-Manhattan)","",""],
+["076","Р. Вагнер и др.","Richard Wagner u. a.","Мария Райнинг и др.","Maria Reining u. a.","опера; исторические записи","сборник","2","ГДР (Eterna)","",""],
+["077","Иоганн Себастьян Бах","Johann Sebastian Bach","Дагмар Херрманн-Браун и др.","Dagmar Herrmann-Braun u. a.","барокко; духовная музыка (оратория)","сольный альбом","1","Германия (Europäischer Phonoklub)","",""],
+["078","Верди; Пуччини и др.","Verdi; Puccini u. a.","Мартина Арройо и др.","Martina Arroyo u. a.","опера (гала-концерт)","сборник","1","США (Deutsche Grammophon / Polydor)","",""],
+["079","Народная музыка","Traditional","Детский хор Баварского радио и др.","Der Kinderchor des Bayrischen Rundfunks u. a.","рождественская народная музыка","сборник","1","Германия (Odeon / EMI Electrola)","",""],
+["080","Иоганнес Брамс","Johannes Brahms","Андре Наварра; Альфред Холечек","André Navarra; Alfred Holeček","романтизм; камерная музыка","сольный альбом","1","ГДР (Eterna Edition)","",""],
+["081","Иоганнес Брамс","Johannes Brahms","Юго-западный оркестр Баден-Бадена","Südwestfunk-Orchester","романтизм; симфоническая музыка","сольный альбом","1","Германия (Europäischer Phonoklub)","",""],
+["082","Сидни Беше и др.","Sidney Bechet u. a.","Сидни Беше и др.","Sidney Bechet u. a.","джаз","сборник","1","Нидерланды (CBS)","",""],
+["083","М. Хенкель и др.","Michael Henkel u. a.","Франс Брюгген и др.","Frans Brüggen u. a.","барокко; классицизм","сборник","2","Нидерланды (CNR)","",""],
+["084","Ф. Манчини и др.","Francesco Mancini u. a.","Hannover Baroque Ensemble","Hannover Baroque Ensemble","барокко","сборник","1","Германия (Moeck)","",""],
+["085","Франц Шуберт","Franz Schubert","Фриц Вундерлих; Хуберт Гизен","Fritz Wunderlich; Hubert Giesen","романтизм; вокальный цикл","сольный альбом","1","ГДР (Eterna)","",""],
+["086","Андре Кампра","André Campra","La Petite Bande; Густав Леонхардт","La Petite Bande; Gustav Leonhardt","барокко; опера-балет","сольный альбом","1","Германия (harmonia mundi / BASF)","",""],
+["087","Альбрехтсбергер и др.","Albrechtsberger u. a.","Армин Розин; Херманн Бауманн и др.","Armin Rosin; Hermann Baumann u. a.","классицизм; концерты для духовых","сборник","1","Германия (Telefunken, Club Edition)","",""],
+["088","В.А. Моцарт","Wolfgang Amadeus Mozart","Оркестр Венского музыкального общества","Orchester der Wiener Musikgesellschaft","классицизм; концерт для флейты","сольный альбом","1","Германия (Bertelsmann)","",""],
+["089","Людвиг ван Бетховен","Beethoven","Вальтер Гизекинг","Walter Gieseking","классицизм; фортепианная музыка","сборник","1","Италия (Longanesi Periodici)","",""],
+["090","Арканджело Корелли","Arcangelo Corelli","I Musici","I Musici","барокко","сборник","1","Нидерланды (Philips)","",""],
+["091","Г.И.Ф. Бибер","Heinrich Ignaz Franz Biber","Эдуард Мелкус и др.","Eduard Melkus u. a.","барокко; камерная музыка","сборник","2","Германия (Archiv Produktion)","",""],
+["092","Генрих Шютц","Heinrich Schütz","Westfälische Kantorei; Wilhelm Ehmann","Westfälische Kantorei; Wilhelm Ehmann","барокко; духовная хоровая музыка","сборник","1","Германия (Cantate)","",""],
+["093","Генрих Шютц","Heinrich Schütz","Westfälische Kantorei; Wilhelm Ehmann","Westfälische Kantorei; Wilhelm Ehmann","барокко; духовная хоровая музыка","сборник","1","Германия (Cantate)","",""],
+["094","Генрих Шютц","Heinrich Schütz","Петер Шрайер и др.","Peter Schreier u. a.","барокко; духовная музыка","сборник","1","ГДР (Eterna Edition)","",""],
+["095","Генрих Шютц","Heinrich Schütz","Эдит Матис и др.","Edith Mathis u. a.","барокко; духовная музыка (оратория)","сольный альбом","1","ГДР (Eterna Edition)","",""],
+["096","Матьяш Надьбансаи и др.","Mátyás Nagybáncsai u. a.","The Bakfark Bálint Lute Trio","The Bakfark Bálint Lute Trio","музыка ренессанса","сборник","2","Венгрия (Hungaroton)","",""],
+["097","Адам де Ла Аль и др.","Adam de La Halle u. a.","Praetorius Consort; Purcell Consort of Voices","Praetorius Consort; Purcell Consort of Voices","средневековая музыка","сборник","1","США (Candide / Vox)","",""],
+["098","Палестрина и др.","Palestrina u. a.","Amsterdam Loeki Stardust Quartet","Amsterdam Loeki Stardust Quartet","ренессанс; барокко","сборник","1","Нидерланды (Decca / L’Oiseau-Lyre)","",""],
+["099","И.С. Бах и др.","J.S. Bach u. a.","Amsterdam Loeki Stardust Quartet","Amsterdam Loeki Stardust Quartet","барокко","сборник","1","Нидерланды (Decca / L’Oiseau-Lyre)","",""],
+["100","Дон Карло Джезуальдо","Don Carlo Gesualdo","Deller Consort","Deller Consort","ренессанс; мадригалы и мотеты","сборник","1","США (RCA Victrola)","",""],
+["101","Марко Кара и др.","Marco Cara u. a.","The London Early Music Group; Джеймс Тайлер","The London Early Music Group; James Tyler","ренессанс","сборник","1","Великобритания (Argo)","",""],
+["102","Генрих VIII и др.","Henry VIII u. a.","The Hilliard Ensemble; The New London Consort","The Hilliard Ensemble; The New London Consort","ренессанс","сборник","1","Великобритания (Saga)","",""],
+["103","В. Галилей и др.","Vincenzo Galilei u. a.","The Vienna Mandolin and Guitar Ensemble","The Vienna Mandolin and Guitar Ensemble","ренессанс","сборник","1","США (Turnabout / Vox)","",""],
+["104","Доуленд и др.","Dowland u. a.","Frankfurter Gitarren Duo","Frankfurter Gitarren Duo","ренессанс; барокко; классицизм","сборник","2","Германия (Blue Angel)","",""],
+["105","Роджер Уиттакер и др.","Roger Whittaker u. a.","Роджер Уиттакер","Roger Whittaker","поп; эстрада; фолк","сборник","1","Великобритания (EMI / Columbia)","",""],
+["106","Народная музыка","Traditional","Пола Шапель; Рафаэль Богослав","Pola Chapelle; Raphael Boguslav","итальянская народная музыка","сборник","1","США (Prestige/International)","",""],
+["107","И. Альбенис и др.","Albéniz u. a.","Джулиан Византин","Julian Byzantine","классическая гитарная музыка","сборник","1","Великобритания (Classics for Pleasure / EMI)","",""],
+["108","И.С. Бах и др.","J.S. Bach u. a.","Андрес Сеговия","Andrés Segovia","классическая гитарная музыка","сборник","1","Германия (Parnass / Decca)","",""],
+["109","Генрих Шютц","Heinrich Schütz","Петер Шрайер и др.","Peter Schreier u. a.","барокко; духовная музыка","сборник","1","ГДР (Eterna Edition)","",""],
+["110","Генрих Шютц; Андреа Габриели","Heinrich Schütz; Andrea Gabrieli","Westfälische Kantorei; Wilhelm Ehmann","Westfälische Kantorei; Wilhelm Ehmann","барокко; духовная хоровая музыка","сборник","1","Германия (Cantate)","",""],
+["111","Анонимус и др.","Anonymus u. a.","Hespèrion XX; Жорди Саваль","Hespèrion XX; Jordi Savall","музыка ренессанса","сборник","1","Германия (EMI)","",""],
+["112","М. Преториус и др.","Michael Praetorius u. a.","Collegium Terpsichore; Фриц Ноймайер","Collegium Terpsichore; Fritz Neumeyer","ренессанс; танцевальная музыка","сборник","1","Германия (Archiv Produktion)","",""],
+["113","Антуан Бюнуа","Antoine Busnois","The Nonesuch Consort; Джошуа Рифкин","The Nonesuch Consort; Joshua Rifkin","ренессанс; шансон","сборник","1","США (Nonesuch)","",""],
+["114","Рэмси и др.","Ramsey u. a.","The Tallis Scholars; Питер Филлипс","The Tallis Scholars; Peter Phillips","ренессанс; английские мадригалы","сборник","1","Великобритания (Classics for Pleasure / EMI)","",""],
+["115","К. Монтеверди и др.","Claudio Monteverdi u. a.","Camerata Trajectina","Camerata Trajectina","барокко; музыка Золотого века Нидерландов","сборник","1","Нидерланды (VNM)","",""],
+["116","Народная музыка","Volkslied","Camerata Trajectina","Camerata Trajectina","ренессанс; нидерландские исторические песни","сборник","1","Нидерланды (Clavicram / VNM)","",""],
+["117","Г.А. Бредеро; J.P. Свелинк","Gerbrand Adriaensz. Bredero; J.P. Sweelinck","Camerata Trajectina","Camerata Trajectina","ренессанс; нидерландские песни Золотого века","сборник","1","Нидерланды (VNM)","",""],
+["118","Т. Морли и др.","Thomas Morley u. a.","Джеймс Боуман; Роберт Спенсер","James Bowman; Robert Spencer","ренессанс; елизаветинские песни под лютню","сборник","1","США (Seraphim / EMI)","",""],
+["119","Т. Морли и др.","Thomas Morley u. a.","Ensemble Musica Aurea","Ensemble Musica Aurea — Liège","ренессанс; консортные пьесы","сборник","1","Бельгия (Alpha)","",""],
+["120","Джон Доуленд","John Dowland","Golden Age Singers; Джулиан Брим","Golden Age Singers; Julian Bream","ренессанс; айры для 4 голосов","сборник","1","США (Westminster Gold / ABC)","",""],
+["121","Анонимус и др.","Anon. u. a.","Джеральд Инглиш; The Jaye Consort","Gerald English; The Jaye Consort","средневековая музыка","сборник","1","Великобритания (Collector Series / Pye)","",""],
+["122","Уильям Лоуз","William Lawes","The Consort of Musicke; Энтони Рули","The Consort of Musicke; Anthony Rooley","барокко; консортная музыка","сборник","1","Великобритания (Decca / L’Oiseau-Lyre, DSLO 573)","",""],
+["123","И.А. Логи и др.","Johann Anton Logy u. a.","Уильям Мэтьюз","William Matthews","барокко; сюиты и партиты для гитары","сборник","1","США (Turnabout / Vox)","",""],
+["124","Генрих Шютц","Heinrich Schütz","Capella Lipsiensis; Дитрих Кноте","Capella Lipsiensis; Dietrich Knothe","барокко; немецкие песни и мадригалы","сборник","1","Нидерланды (Philips)","",""],
+["125","Фольяно и др.","Fogliano u. a.","Studio der frühen Musik; Томас Бинкли","Studio der frühen Musik; Thomas Binkley","ренессанс; шансоны; песни","сборник","1","Германия (EMI Electrola, Reflexe / Hörzu)","",""],
+["126","В. Капирола и др.","Vincenzo Capirola u. a.","Д. Бенкё; Андреа фон Рамм; Bakfark Consort","Dániel Benkő; Andrea von Ramm; Bakfark Consort","ренессанс; итальянская музыка","сборник","1","Венгрия (Hungaroton)","",""],
+["127","П.К. Хофт и др.","P.C. Hooft u. a.","Camerata Trajectina","Camerata Trajectina","ренессанс; нидерландские песни","сборник","1","Нидерланды (VNM)","",""],
+["128","Народная музыка и др.","Volkslied u. a.","Camerata Trajectina","Camerata Trajectina","ренессанс; нидерландские исторические песни","сборник","1","Нидерланды (VNM)","",""],
+["129","Адриан Валериус и др.","Adriaen Valerius u. a.","Camerata Trajectina","Camerata Trajectina","ренессанс; политические песни","сборник","1","Нидерланды (Eurosound / VNM)","",""],
+["130","В. Ратгебер; К. Зайферт","Valentin Rathgeber; Caspar Seyfert","Солисты; Швабский певческий кружок","Solisten; Der Schwäbische Singkreis","барокко; духовные и светские песни","сборник","1","Германия (Orbis)","",""],
+["131","Народная музыка","Traditional","Лаура Вебер","Laura Weber","фолк; учебный курс","сборник (учебный)","1","США (Laura Weber and Virginia Duncan)","",""],
+["132","Генрих Шютц","Heinrich Schütz","Vokalensemble Pro Musica; The American Kantorei","Vokalensemble Pro Musica; The American Kantorei","барокко; духовная хоровая музыка","сборник","1","США (Turnabout / Vox)","",""],
+["133","Томас Штольцер","Thomas Stoltzer","Capella Antiqua München; Конрад Рулланд","Capella Antiqua München; Konrad Ruhland","ренессанс; духовная хоровая музыка","сборник","1","Нидерланды (Philips / Seon)","",""],
+["134","Т.Л. де Виктория и др.","T.L. de Victoria u. a.","The Canby Singers","The Canby Singers","ренессанс; хоровая музыка a cappella","сборник","1","США (Nonesuch)","",""],
+["135","Клод Ле Жён; Жак де Баиф","Claude Le Jeune; J. de Baïf","Jean-Paul Kreder Ensemble","Jean-Paul Kreder Ensemble","ренессанс; шансон","сборник","1","США (Nonesuch)","",""],
+["136","У. Лоуз и др.","William Lawes u. a.","Concentus Musicus of Denmark","Concentus Musicus of Denmark","ренессанс; барокко; музыка масок","сборник","1","США (Nonesuch)","",""],
+["137","Уильям Бёрд","William Byrd","The Deller Consort; Альфред Деллер","The Deller Consort; Alfred Deller","ренессанс; месса и мотеты","сборник","1","США (The Bach Guild / Vanguard)","",""],
+["138","Анонимус и др.","Anon. u. a.","Capella Antiqua München; Конрад Рулланд","Capella Antiqua München; Konrad Ruhland","средневековая музыка; готика","сборник","1","США (Nonesuch)","",""],
+["139","Э. Холборн и др.","Anthony Holborne u. a.","New York Pro Musica; Ноа Гринберг","New York Pro Musica; Noah Greenberg","ренессанс; инструментальная музыка","сборник","1","США (Decca Gold Label)","",""],
+["140","Г. Дюфаи и др.","Guillaume Dufay u. a.","Vocal Ensemble; инструментальный ансамбль","Vocal Ensemble; instrumental ensemble","ренессанс; французская и итальянская музыка","сборник","1","США (Nonesuch)","",""],
+["141","Ф. ван Вихель и др.","Ph. van Wichel u. a.","Ensemble Alarius; Vocal Quartet of Brussels","Ensemble Alarius; Quatuor Vocal de Bruxelles","барокко; ренессанс; фламандская музыка","сборник","1","Бельгия (Alpha / MBM)","",""],
+["142","К. Монтеверди и др.","Claudio Monteverdi u. a.","Musica antiqua Wien; Prager Madrigalsänger","Musica antiqua Wien; Prager Madrigalsänger","барокко; ренессанс; духовная хоровая музыка","сборник","1","ГДР (Eterna)","",""],
+["143","Народная музыка и др.","Volksmusik u. a.","Benkö-Consort","Benkö-Consort","ренессанс; барокко; венгерская танцевальная музыка","сборник","1","Германия (Telefunken, Das Alte Werk)","",""],
+["144","Уильям Бёрд","William Byrd","Ensemble Musica Aurea","Ensemble Musica Aurea — Liège","ренессанс; консортная музыка","сборник","1","Бельгия (Alpha)","",""],
+["145","Я. Обрехт и др.","Jacob Obrecht u. a.","The Consort of Musicke; Энтони Рули","The Consort of Musicke; Anthony Rooley","ренессанс; вокальная и инструментальная музыка","сборник","1","Великобритания (Decca / L’Oiseau-Lyre, SPA 547)","",""],
+["146","Мэтью Локк","Matthew Locke","The Elizabethan Consort of Viols; The Golden Age Singers","The Elizabethan Consort of Viols; The Golden Age Singers","барокко; музыка для голосов и виол","сборник","1","США (Westminster Gold)","",""],
+["147","Л. ван Бетховен; И. Брамс","Ludwig van Beethoven; Johannes Brahms","Trio di Roma","Trio di Roma","классицизм; романтизм; фортепианное трио","сборник","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["148","Людвиг ван Бетховен","Ludwig van Beethoven","Оливер Колбертсон; Дэвид Гарви","Oliver Colbentson; David Garvey","классицизм; соната для скрипки и фортепиано","сольный альбом","1","","",""],
+["149","Людвиг ван Бетховен","Ludwig van Beethoven","Симфонический оркестр Национального радиовещания Бельгии; Франц Андре","Orchestre Symphonique de la Radiodiffusion Nationale Belge; Franz André","классицизм; симфоническая музыка","сольный альбом","1","Германия (Telefunken)","",""],
+["150","Анонимус и др.","Anon. u. a.","Renaissance-Ensemble Pöhlert","Renaissance-Ensemble Pöhlert","ренессанс; немецкая песня","сборник","1","Германия (Impromptu)","",""],
+["151","Анонимус (венгерские танцы)","Anon. (ungarische Tänze)","Camerata Hungarica; Ласло Цидра","Camerata Hungarica; László Czidra","ренессанс; венгерские танцы","сборник","1","Венгрия (Hungaroton)","",""],
+["152","Людвиг ван Бетховен","Ludwig van Beethoven","Оркестр Консертгебау; Ойген Йохум","Concertgebouw-Orchester Amsterdam; Eugen Jochum","классицизм; симфоническая музыка","сборник (бокс-сет)","7","Нидерланды (Philips)","",""],
+["153","Людвиг ван Бетховен","Ludwig van Beethoven","Ханс Эрих Рибензам","Hans Erich Riebensahm","классицизм; фортепианная музыка","сольный альбом","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["154","Людвиг ван Бетховен","Ludwig van Beethoven","Вильгельм Кемпф","Wilhelm Kempff","классицизм; фортепианная музыка","сольный альбом","1","ГДР (Eterna)","",""],
+["155","Людвиг ван Бетховен","Ludwig van Beethoven","Клаудио Аррау; Оркестр Консертгебау; Бернард Хайтинк","Claudio Arrau; Concertgebouw-Orchester Amsterdam; Bernard Haitink","классицизм; концерт для фортепиано","сольный альбом","1","ГДР (Eterna)","",""],
+["156","Людвиг ван Бетховен","Ludwig van Beethoven","Pro Musica Symphonie-Orchester, Wien; Яша Горенштейн","Pro Musica Symphonie-Orchester, Wien; Jascha Horenstein","классицизм; симфоническая музыка","сольный альбом","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["157","Людвиг ван Бетховен","Ludwig van Beethoven","Берлинский симфонический оркестр; Артур Ротер","Berliner Symphoniker; Artur Rother","классицизм; симфоническая музыка","сборник","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["158","Людвиг ван Бетховен","Ludwig van Beethoven","Маурицио Поллини; Венский филармонический оркестр; Карл Бём","Maurizio Pollini; Wiener Philharmoniker; Karl Böhm","классицизм; концерт для фортепиано","сольный альбом","1","ГДР (Eterna)","",""],
+["159","Людвиг ван Бетховен","Ludwig van Beethoven","Клаудио Аррау; Оркестр Консертгебау; Бернард Хайтинк","Claudio Arrau; Concertgebouw-Orchester Amsterdam; Bernard Haitink","классицизм; концерт для фортепиано","сольный альбом","1","ГДР (Eterna)","",""],
+["160","Людвиг ван Бетховен","Ludwig van Beethoven","Карл Зуске; Вальтер Ольбертц","Karl Suske; Walter Olbertz","классицизм; сонаты для скрипки и фортепиано","сольный альбом","1","ГДР (Eterna)","",""],
+["161","Йозеф Гайдн","Joseph Haydn","Philharmonia Hungarica; Антал Дорати","Philharmonia Hungarica; Antal Dorati","классицизм; симфоническая музыка","сборник (бокс-сет)","24","Германия (Decca / Telefunken-Decca)","",""],
+["162","Йозеф Гайдн","Joseph Haydn","Philharmonia Hungarica; Антал Дорати","Philharmonia Hungarica; Antal Dorati","классицизм; симфоническая музыка","сборник (бокс-сет)","24","Германия (Decca / Telefunken-Decca)","",""],
+["163","Й. Гайдн; Г.Ф. Телеман; А. Вивальди","Joseph Haydn; Georg Philipp Telemann; Antonio Vivaldi","Михаил Вайман и др.","Michail Waiman u. a.","классицизм; барокко; концерты для скрипки","сборник","1","ГДР (Eterna / Мелодия)","",""],
+["164","Йозеф Гайдн","Joseph Haydn","Оркестр Венского музыкального общества; Франц Личауэр","Orchester der Wiener Musikgesellschaft; Franz Litschauer","классицизм; концерты для духовых","сольный альбом","1","Германия (Bertelsmann Schallplattenring)","",""],
+["165","Йозеф Гайдн","Joseph Haydn","Элли Амелинг и др.","Elly Ameling u. a.","классицизм; оратория","сольный альбом (2 LP)","1","Германия (Decca / Parnass)","",""],
+["166","Йозеф Гайдн","Joseph Haydn","Тон Копман","Ton Koopman","классицизм; сонаты для клавесина","сольный альбом","1","Нидерланды (Philips / Harlekijn)","",""],
+["167","Йозеф Гайдн","Joseph Haydn","Хелен Донат и др.","Helen Donath u. a.","классицизм; оратория","сольный альбом (2 LP)","2","Германия (Fono / FSM Vox)","",""],
+["168","Й. Гайдн; Л. Боккерини","Joseph Haydn; Luigi Boccherini","Андре Наварра; Camerata academica","André Navarra; Camerata academica","классицизм; концерты для виолончели","сборник","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["169","Дюфаи и др.","Dufay u. a.","David Munrow; The Early Music Consort of London","David Munrow; The Early Music Consort of London","средневековая музыка; ренессанс","сборник (2 LP + книга)","2","Великобритания (EMI / HMV)","",""],
+["170","Гастольди и др.","Gastoldi u. a.","The King’s Singers; The Consort of Musicke","The King’s Singers; The Consort of Musicke","ренессанс; мадригалы","сборник (2 LP)","2","Германия / Великобритания (EMI / HMV)","",""],
+["171","Джузеппе Верди","Giuseppe Verdi","Ширли Верретт и др.; Coro e Orchestra del Teatro alla Scala","Shirley Verrett u. a.; Coro e Orchestra del Teatro alla Scala","романтизм; опера","сборник (бокс-сет)","21","Германия (Deutsche Grammophon)","",""],
+["172","Джузеппе Верди","Giuseppe Verdi","Юсси Бьёрлинг и др.; RCA Victor Orchestra; Ренато Челлини","Jussi Björling u. a.; RCA Victor Orchestra; Renato Cellini","романтизм; опера","сольный альбом (2 LP)","2","США (RCA Victrola)","",""],
+["173","(различные)","","Вальтер Гервиг","Walter Gerwig","ренессанс; лютневая музыка","сборник (бокс-сет)","3","Германия (BASF / harmonia mundi)","",""],
+["174","—","—","—","—","—","2","(Hydro)","внутренний разворот — 4 миниатюры",""],
+["175","Людвиг ван Бетховен","Ludwig van Beethoven","Жан-Пьер Рампаль и др.","Jean-Pierre Rampal u. a.","классицизм; камерная музыка для флейты","сборник (3 LP)","3","США (Murray Hill Records)","",""],
+["176","Дж. Габриели и др.","Giovanni Gabrieli u. a.","Джон Уилбрахам и др.","John Wilbraham u. a.","ренессанс; барокко; классицизм","сборник (2 LP)","2","Германия (Decca / Telefunken-Decca)","",""],
+["177","К. Монтеверди и др.","Claudio Monteverdi u. a.","The Consort of Musicke; Энтони Рули","The Consort of Musicke; Anthony Rooley","барокко; мадригал","сборник","2","Германия (harmonia mundi / EMI Electrola)","",""],
+["178","Телеман и др.","Telemann u. a.","Франс Брюгген","Frans Brüggen","барокко; музыка для блокфлейты","сборник","3","Германия (Telefunken, Das Alte Werk)","",""],
+["179","У. Бёрд и др.","William Byrd u. a.","Джулиан Брим и др.","Julian Bream u. a.","ренессанс; елизаветинская музыка","сборник","2","США (RCA Red Seal)","",""],
+["180","Клаудио Монтеверди","Claudio Monteverdi","Лайош Козма и др.","Lajos Kozma u. a.","барокко; опера","сольный альбом (3 LP)","3","Германия (Telefunken, Das Alte Werk)","",""],
+["181","Клаудио Монтеверди","Claudio Monteverdi","Дрезденский хор мальчиков; Capella Fidicinia; Мартин Флэмиг","Dresdner Kreuzchor; Capella Fidicinia; Martin Flämig","барокко; Marienvesper","сольный альбом (2 LP)","2","ГДР (Eterna)","",""],
+["182","Клаудио Монтеверди","Claudio Monteverdi","Società Cameristica di Lugano; Эдвин Лёрер","Società Cameristica di Lugano; Edwin Loehrer","барокко; мадригалы; сценическая музыка","сольный альбом","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["183","Гаэтано Доницетти","Gaetano Donizetti","Джоан Сазерленд и др.; Ковент-Гарден; Ричард Бонинг","Joan Sutherland u. a.; Covent Garden; Richard Bonynge","романтизм; опера","сольный альбом (2 LP)","3","Великобритания (Decca)","",""],
+["184","—","—","—","—","—","2","—","резервная строка","reserve"],
+["185","Анонимус (григорианский хорал)","Anon. (gregorianischer Choral)","Choralschola der Capella Antiqua München; К. Рулланд","Choralschola der Capella Antiqua München; K. Ruhland","средневековая музыка; григорианский хорал","сборник (4 LP)","4","Германия (MPS)","",""],
+["186","Джон Доуленд","John Dowland","The Consort of Musicke; Энтони Рули","The Consort of Musicke; Anthony Rooley","ренессанс; консортная музыка","сборник (2 LP)","2","Германия (Decca / Telefunken-Decca)","",""],
+["187","Г.И.Ф. Бибер и др.","H.I.F. Biber u. a.","Concentus Musicus Wien; Н. Арнонкур","Concentus Musicus Wien; N. Harnoncourt","барокко; инструментальная музыка","сборник","7","Германия (Amadeo)","",""],
+["188","— (литературная антология)","— (Deutsche Dichtung)","—","—","литературное чтение; немецкая поэзия","сборник (антология)","1","Германия (Christophorus-Verlag Herder)","",""],
+["189","Вальтер фон дер Фогельвейде и др.","Walther von der Vogelweide u. a.","Palestrina-Kantorei; Х. Штадльмайр","Palestrina-Kantorei; H. Stadlmair","готика; ренессанс","сборник","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["190","Народная музыка","Volkslieder","Хор и инструменталисты Народной музыкальной школы Берлин-Штеглиц; Детский хор Штеглица; Ренате Фишер","Chor und Instrumentalisten der Volksmusikschule Berlin-Steglitz; Steglitzer Kinderchor; Renate Fischer","детские песни; народная музыка","сборник","1","Германия (Annette Betz Verlag München)","",""],
+["191","Густав Малер","Gustav Mahler","Кэтлин Ферриер; Венский филармонический оркестр; Бруно Вальтер","Kathleen Ferrier; Wiener Philharmoniker; Bruno Walter","романтизм; вокальный цикл","сольный альбом","1","Германия (Columbia / EMI)","",""],
+["192","Иоганнес Брамс","Johannes Brahms","Вольфганг Шнайдерхан; Янош Штаркер; Ференц Фричай","Wolfgang Schneiderhan; Janos Starker; Ferenc Fricsay","романтизм; двойной концерт","сольный альбом","1","Германия (Deutsche Grammophon)","",""],
+["193","Джованни Пьерлуиджи да Палестрина; Алессандро Скарлатти; Орландо ди Лассо; Грегор Айхингер","Giovanni Pierluigi da Palestrina; Alessandro Scarlatti; Orlando di Lasso; Gregor Aichinger","Регенсбургский соборный хор мальчиков; Теобальд Шремс","Regensburger Domspatzen; Theobald Schrems","ренессанс; барокко; духовная хоровая музыка","сборник","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["194","Г.Ф. Гендель; Доменико Скарлатти; Жан-Филипп Рамо; Франсуа Куперен; Луи-Клод Дакен","Georg Friedrich Händel; Domenico Scarlatti; Jean Philippe Rameau; François Couperin; Louis-Claude Daquin","Карл-Людольф Вайсхофф","Carl-Ludolf Weishoff","барокко; клавесинная музыка","сборник","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["195","Народная музыка (фламенко); Гарсиа-Долорес Хименес; Хуан Кастро; Бенито-Ф. Херес Борати; Пепе Суарес; Бенито-Клементе; Педро дель Арболь; Пастор Поэта-Легаса; Anon.","García-Dolores Giménez; Juan Castro; Benito-F. Jerez Borati; Pepe Suárez; Benito-Clemente; Pedro del Arbol; Pastor Poeta-Legaza; Anon.","Лукитас де Марчена; Нинья де ла Пуэбла; Рафаэль де Херес; Ниньо Алегриас де Пуэрто Льяно; Рафаэль Ногалес","Luquitas de Marchena; Niña de la Puebla; Rafael de Jerez; Niño Alegrías de Puerto Llano; Rafael Nogales","фламенко; испанские песни и танцы","сборник","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["196","Пётр Ильич Чайковский","Peter Iljitsch Tschaikowsky","Фридрих Вюрер; Гаспар Кассадо; Pro Musica Symphonie-Orchester, Wien; Генрих Холльрайзер; Йонель Перля","Friedrich Wührer; Gaspar Cassadó; Pro Musica Symphonie-Orchester, Wien; Heinrich Hollreiser; Jonel Perlea","романтизм; концерт и вариации","сборник","1","Германия (Europäischer Phonoklub / Opera)","",""],
+["197","В. Андреев; Л. Афанасьев; рус. нар.; А. Кюсаков; П. Сарасате; И.С. Бах; Д. Скарлатти; И. Альбенис; М. де Фалья","V. Andreyev; L. Afanasyev; rus. Volkslied; A. Kusyakov; P. Sarasate; J.S. Bach; D. Scarlatti; I. Albéniz; M. de Falla","Александр Данилов; Олег Барсов","Alexander Danilov; Oleg Barsov","народная музыка; классика для балалайки","сборник","1","СССР (Мелодия)","",""],
+["198","Александр Глазунов","A. Glasunow","Константин Плужников; Марина Мишук","Konstantin Plushnikov; Marina Mishuk","романтизм; романсы","сольный альбом","1","СССР (Мелодия)","",""],
+["199","Народные песни; И. Лазарев; А. Фадеев; А. Шашков; А. Новиков; Н. Некрасов","Volkslieder; I. Lazarev; A. Fadeyev; A. Shashkov; A. Novikov; N. Nekrasov","Академический ансамбль песни и пляски Советской армии им. А.В. Александрова","The Alexandrov Song and Dance Ensemble of the Soviet Army","народная музыка; военные и русские песни","сборник","1","СССР (Мелодия)","",""],
+["200","Анонимус (православная церковная музыка)","Anon. (russisch-orthodoxe Kirchenmusik)","Хор Александра Гаванского","Aleksandar Gavanski-Chor","духовная хоровая музыка (православие)","сборник","1","Германия (Europa)","",""],
+["201","Антон Рубинштейн","A. Rubinstein","Александр Бахчиев","Alexander Bakhchiev","романтизм; фортепианная музыка","сольный альбом","1","СССР (Мелодия)","",""],
+["202","Сергей Прокофьев","Serge Prokofieff","Берлинский филармонический оркестр; Фриц Леман; чтец Матиас Виман","Berliner Philharmoniker; Fritz Lehmann; Matthias Wieman","музыка XX века; музыкальная сказка","сольный альбом","1","Германия (Deutsche Grammophon)","",""],
+["203","Джироламо Фрескобальди и др.","Girolamo Frescobaldi u. a.","Ансамбль «Мадригал»; Андрей Волконский","Ansambl «Madrigal»; Andrei Volkonsky","раннее барокко; итальянская музыка","сборник","1","СССР (Мелодия)","",""],
+["204","Орландо Гиббонс и др.","Orlando Gibbons u. a.","Андрей Волконский","Andrei Volkonsky","ренессанс; английские верджиналисты","сборник","1","СССР (Мелодия)","",""],
+["205","И.Г. Вальтер и др.","Johann Gottfried Walther u. a.","Дитрих В. Прост","Dietrich W. Prost","барокко; рождественская органная музыка","сборник","1","ГДР (Eterna; 8 25 497)","",""],
+["206","Народная музыка","Volksmusik","Оркестры русских народных инструментов","Orchester russischer Volksinstrumente","русская народная инструментальная музыка","сборник","1","СССР (Мелодия)","",""],
+["207","Народная музыка; С. Рахманинов","Volksmusik; S. Rachmaninow","Донской казачий хор Сергея Жарова","Don Kosaken Chor Serge Jaroff","народная музыка; хоровое пение","сборник","1","Германия (Deutsche Grammophon)","",""],
+["208","Народная музыка","Volksweise","Эрнст Бергер и др.","Ernst Berger u. a.","народная музыка; немецкие песни","сборник","1","Германия (Polydor)","",""],
+["209","А. Вивальди и др.","Antonio Vivaldi u. a.","Ласло Цидра и др.; Michala Petri Trio","László Czidra u. a.; Michala Petri Trio","барокко; концерты и сонаты для блокфлейты","сборник (3 LP)","3","Нидерланды (Fidelio)","",""],
+["210","И.С. Бах и др.","J.S. Bach u. a.","Frankfurter Gitarren Duo","Frankfurter Gitarren Duo","ренессанс; барокко","сборник","1","Германия (Solist-Musikverlag Th. Messer)","",""],
+["211","И.Э. Киндерманн и др.","J.E. Kindermann u. a.","Вернер Якоб","Werner Jacob","барокко; органная музыка","сборник","1","ГДР (Eterna)","",""],
+["212","Анонимус (елизаветинская музыка)","Anon. (elisabethanische Musik)","Джантина Норман и др.; The Jaye Consort","Jantina Noorman u. a.; The Jaye Consort","ренессанс; елизаветинская музыка","сборник","1","США (Everest / Collector Series)","",""],
+["213","Старинные немецкие песни; Х. Нойзидлер и др.","Alte deutsche Lieder; H. Neusidler u. a.","Хельмут Кребс; Хайнц Тойхерт","Helmut Krebs; Heinz Teuchert","ренессанс; барокко; немецкие любовные песни","сборник","1","Германия (Discoton)","",""],
+["214","Джон Доуленд; Т. Кэмпион; Т. Морли","John Dowland; T. Campion; T. Morley","Питер Пирс; Джулиан Брим","Peter Pears; Julian Bream","ренессанс; песни под лютню","сборник","1","Великобритания (Decca / Serenata)","",""],
+["215","Э. Видманн и др.","Erasmus Widmann u. a.","Concentus Musicus of Denmark","Concentus Musicus of Denmark","барокко; музыка для блокфлейт","сборник","1","США (Nonesuch)","",""],
+["216","И.С. Бах; Д. Букстехуде; И. Пахельбель","Johann Sebastian Bach; Dietrich Buxtehude; Johann Pachelbel","Вальтер Гервиг","Walter Gerwig","барокко; лютневая музыка","сборник","1","Германия (Bärenreiter-Musicaphon)","",""],
+["217","И.Г. Вальтер и др.","Johann Gottfried Walther u. a.","Дитрих В. Прост","Dietrich W. Prost","барокко; рождественская органная музыка","сборник","1","ГДР (Eterna; 8 25 497)","другое издание той же записи","dup"],
+["218","Э. Саборит и др.; E. Saborit u. a.","—","—","рождественская музыка; кубинские вильянсикос","сборник","1","Куба (Areito)","",""]
+];
+
+const COL = {num:0,comp:1,compO:2,perf:3,perfO:4,genre:5,type:6,qty:7,country:8,notes:9,flag:10};
+
+function toLP(v){ const m = String(v).match(/\d+/); return m ? parseInt(m[0],10) : 0; }
+const TOTAL_LPS = DATA.reduce((a,r)=>a + toLP(r[COL.qty]), 0);
+const TOTAL_PACKS = DATA.length;
+
+function fillSelect(sel, values) {
+  const set = new Set();
+  values.forEach(v => String(v||'').split(/[;,]/).forEach(s => { s=s.trim().toLowerCase(); if(s && s!=='—' && s!=='(уточнить)' && s!=='') set.add(s); }));
+  [...set].sort().forEach(v => { const o=document.createElement('option'); o.value=v; o.textContent=v; sel.appendChild(o); });
+}
+fillSelect(document.getElementById('fGenre'), DATA.map(r=>r[COL.genre]));
+fillSelect(document.getElementById('fComp'), DATA.map(r=>r[COL.comp]));
+fillSelect(document.getElementById('fPerf'), DATA.map(r=>r[COL.perf]));
+
+function esc(s){ return String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function pad(n){ return String(n).padStart(3,'0'); }
+function thumb(n,s){ return `part1/thumbs/${pad(n)}${s?'-'+s:''}.jpg`; }
+function big(n,s){ return `part1/${pad(n)}${s?'-'+s:''}.jpg`; }
+
+/* --- карточки --- */
+const grid = document.getElementById('grid');
+function cardHTML(r){
+  const [num,comp,compO,perf,perfO,genre,type,qty,country,notes,flag] = r;
+  const n = pad(num);
+  const badges = [];
+  if(flag==='reserve') badges.push('<span class="badge reserve">резерв</span>');
+  if(flag==='dup') badges.push('<span class="badge dup">другое издание 205</span>');
+  const suffixes = (n==='174') ? ['','1','2','3'] : ['','1','2'];
+  const thumbs = suffixes.map(s =>
+    `<a href="#" data-num="${esc(n)}" data-idx="${suffixes.indexOf(s)}"><img src="${thumb(n,s)}" alt="${esc(n)}${s?'-'+s:''}" loading="lazy" onerror="this.closest('a').style.display='none'"></a>`
+  ).join('');
+  const rows = [
+    ['Композитор',comp],['Ориг.',compO],['Исполнитель',perf],['Ориг.',perfO],
+    ['Жанр',genre],['Тип',type],['Кол-во',qty],['Страна',country],['Примечания',notes]
+  ].filter(([_,v]) => v && v!=='—' && v!=='').map(([k,v])=>`<div class="row"><span class="label">${k}:</span> ${esc(v)}</div>`).join('');
+  return `<div class="card ${flag==='reserve'?'reserve':''} ${flag==='dup'?'dup':''}" data-search="${esc([num,comp,compO,perf,perfO,genre,type,qty,country,notes].join(' ').toLowerCase())}">
+    <div class="thumbs">${thumbs}</div>
+    <div class="info"><div class="num">№ ${esc(n)} ${badges.join(' ')}</div>${rows}</div>
+  </div>`;
+}
+grid.innerHTML = DATA.map(cardHTML).join('');
+
+/* --- просмотрщик --- */
+const viewer = document.getElementById('viewer');
+const vImg = document.getElementById('vImg');
+const vTitle = document.getElementById('vTitle');
+const vCounter = document.getElementById('vCounter');
+const vPrev = document.getElementById('vPrev');
+const vNext = document.getElementById('vNext');
+const vClose = document.getElementById('vClose');
+
+let currentNum = null;
+let currentSuffixes = [];
+let currentIdx = 0;
+
+function openViewer(num, idx){
+  currentNum = num;
+  currentSuffixes = (num==='174') ? ['','1','2','3'] : ['','1','2'];
+  currentIdx = Math.max(0, Math.min(idx, currentSuffixes.length-1));
+  viewer.classList.add('open');
+  viewer.setAttribute('aria-hidden','false');
+  showSlide();
+}
+
+function showSlide(){
+  const s = currentSuffixes[currentIdx];
+  const src = big(currentNum, s);
+  vImg.onerror = function(){
+    // если файла нет — пробуем следующий; если это последний — закрываем
+    if (currentIdx < currentSuffixes.length-1){ currentIdx++; showSlide(); }
+    else { closeViewer(); }
+  };
+  vImg.src = src;
+  vImg.alt = `Упаковка ${currentNum}${s?'-'+s:''}`;
+  vTitle.textContent = `№ ${currentNum}${s?' · фото '+s:''}`;
+  vCounter.textContent = `${currentIdx+1} / ${currentSuffixes.length}`;
+  vPrev.disabled = currentIdx === 0;
+  vNext.disabled = currentIdx === currentSuffixes.length-1;
+}
+
+function closeViewer(){
+  viewer.classList.remove('open');
+  viewer.setAttribute('aria-hidden','true');
+  vImg.removeAttribute('src');
+}
+
+function prevSlide(){ if (currentIdx>0){ currentIdx--; showSlide(); } }
+function nextSlide(){ if (currentIdx<currentSuffixes.length-1){ currentIdx++; showSlide(); } }
+
+grid.addEventListener('click', e=>{
+  const a = e.target.closest('a[data-num]');
+  if (!a) return;
+  e.preventDefault();
+  openViewer(a.dataset.num, parseInt(a.dataset.idx,10)||0);
+});
+
+vPrev.addEventListener('click', prevSlide);
+vNext.addEventListener('click', nextSlide);
+vClose.addEventListener('click', closeViewer);
+viewer.addEventListener('click', e=>{ if (e.target === viewer) closeViewer(); });
+document.addEventListener('keydown', e=>{
+  if (!viewer.classList.contains('open')) return;
+  if (e.key === 'Escape') closeViewer();
+  if (e.key === 'ArrowLeft') prevSlide();
+  if (e.key === 'ArrowRight') nextSlide();
+});
+
+/* --- фильтры и поиск --- */
+const fG=document.getElementById('fGenre'), fC=document.getElementById('fComp'), fP=document.getElementById('fPerf'), q=document.getElementById('q'), sum=document.getElementById('summary');
+function apply(){
+  const gv=fG.value, cv=fC.value, pv=fP.value, qv=q.value.trim().toLowerCase();
+  let shown=0;
+  document.querySelectorAll('.card').forEach(card=>{
+    const s=card.dataset.search;
+    const ok = (!gv||s.includes(gv)) && (!cv||s.includes(cv)) && (!pv||s.includes(pv)) && (!qv||s.includes(qv));
+    card.classList.toggle('hidden', !ok);
+    if(ok) shown++;
+  });
+  sum.textContent = `Показано: ${shown} из ${TOTAL_PACKS}. Всего упаковок: ${TOTAL_PACKS}. Итого пластинок: ${TOTAL_LPS}. (184 — резерв; 217 — другое издание 205; 174 — 4 миниатюры.)`;
+}
+[fG,fC,fP].forEach(el=>el.addEventListener('change',apply));
+q.addEventListener('input',apply);
+apply();
+</script>
+</body>
+</html>
